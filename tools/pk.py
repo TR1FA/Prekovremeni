@@ -2,14 +2,14 @@
 
 Podaci svakog korisnika su u data/<id>.enc.json, sifrovani njegovom sifrom
 (PBKDF2-SHA256 600 000 iteracija -> AES-256-GCM), isto kao u js/core.js.
-Bez sifre se fajl ne moze procitati, pa je repozitorij smio biti javan.
+Bez sifre se fajl ne moze procitati, pa je repozitorijum smeo biti javan.
 
   python tools/pk.py uvoz  --excel "...\\Trifa_prekovremeni_2026.xlsx" --id djordje
   python tools/pk.py novi  --id marko --ime "Marko Markovic" --pozicija "..."
-  python tools/pk.py citaj --id djordje          (provjera: desifruje i ispise sazetak)
+  python tools/pk.py citaj --id djordje          (provera: desifruje i ispise sazetak)
 
 Sifra se unosi skriveno (getpass) ili preko varijable okruzenja PK_SIFRA.
-Sifra se NIGDJE ne cuva.
+Sifra se NIGDE ne cuva.
 """
 import argparse
 import base64
@@ -29,9 +29,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 ITER = 600_000
-MONTHS = ["Januar", "Februar", "Mart", "April", "Maj", "Juni", "Juli", "Avgust",
+MONTHS = ["Januar", "Februar", "Mart", "April", "Maj", "Jun", "Jul", "Avgust",
           "Septembar", "Oktobar", "Novembar", "Decembar"]
-MONTH_ALIASES = {"jun": 6, "jul": 7, "august": 8, "septembar": 9, "sept": 9}
+MONTH_ALIASES = {"juni": 6, "juli": 7, "august": 8, "septembar": 9, "sept": 9}
 
 
 def b64(b: bytes) -> str:
@@ -131,7 +131,7 @@ def parse_hours(v):
         return sum(float(x) for x in s.split("+")), s
     if re.fullmatch(r"\d+(\.\d+)?", s):
         return float(s), None
-    raise ValueError(f"Ne razumijem sate: {v!r}")
+    raise ValueError(f"Ne razumem sate: {v!r}")
 
 
 def cmd_uvoz(a):
@@ -144,7 +144,7 @@ def cmd_uvoz(a):
     for ws in wb.worksheets:
         pid = period_from_sheet(ws.title)
         if not pid:
-            print(f"  preskacem list {ws.title!r} (nije mjesec)")
+            print(f"  preskacem list {ws.title!r} (nije mesec)")
             continue
         # zaglavlje
         for row in ws.iter_rows(min_row=1, max_row=8):
@@ -211,7 +211,7 @@ def cmd_novi(a):
     today = dt.date.today()
     pid = f"{today.year}-{today.month:02d}"
     doc = {"v": 1,
-           "profile": {"name": a.ime, "position": a.pozicija or "", "unit": a.odjel,
+           "profile": {"name": a.ime, "position": a.pozicija or "", "unit": a.odeljenje,
                        "filePrefix": a.prefiks or a.ime.split()[-1], "u": stamp},
            "periods": [{"id": pid, "status": "open", "closedAt": None, "u": stamp}],
            "entries": [], "saved": stamp}
@@ -237,7 +237,7 @@ def cmd_citaj(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    u = sub.add_parser("uvoz", help="uvezi Excel (jedan list po mjesecu)")
+    u = sub.add_parser("uvoz", help="uvezi Excel (jedan list po mesecu)")
     u.add_argument("--excel", required=True)
     u.add_argument("--id", required=True, help="kratki id, npr. djordje")
     u.add_argument("--ime", help="ime za prikaz (inace iz Excela)")
@@ -247,11 +247,11 @@ def main():
     n.add_argument("--id", required=True)
     n.add_argument("--ime", required=True)
     n.add_argument("--pozicija", default="")
-    n.add_argument("--odjel", default="INVENDA SYSTEMS  •  PROIZVODNJA")
+    n.add_argument("--odeljenje", default="INVENDA SYSTEMS  •  PROIZVODNJA")
     n.add_argument("--prefiks")
     n.add_argument("--force", action="store_true")
     n.set_defaults(fn=cmd_novi)
-    c = sub.add_parser("citaj", help="provjeri sifru i ispisi sazetak")
+    c = sub.add_parser("citaj", help="proveri sifru i ispisi sazetak")
     c.add_argument("--id", required=True)
     c.set_defaults(fn=cmd_citaj)
     a = ap.parse_args()

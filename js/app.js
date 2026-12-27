@@ -2,7 +2,7 @@
 import * as C from './core.js';
 import { buildWorkbook } from './excel.js';
 
-const VERSION = '1.0';
+const VERSION = '1.1';
 const ON_PAGES = location.hostname.endsWith('github.io');
 const SESSION_DAYS = 30;
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Prekovremeni&description=Upis+prekovremenih+sati&target_name=TR1FA&expires_in=none&contents=write';
@@ -38,6 +38,9 @@ const I = {
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.1 3.9M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
 };
@@ -47,7 +50,7 @@ const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="cur
 const S = {
   users: [], uid: null, user: null, key: null, salt: null, iter: null, doc: null, token: null,
   ver: 0, meta: { dirty: false, lastSync: 0 }, view: 'unos', period: null, year: null, editId: null, flashId: null,
-  pwMismatch: false, remember: false,
+  pwMismatch: false, remember: false, drafts: {}, lastDate: null, lastDateOn: null, renderDay: null, leaving: false,
   sync: { state: 'idle', err: '', running: null, again: false, timer: null },
   saveChain: Promise.resolve(),
 };
@@ -60,12 +63,11 @@ function effectiveDark() {
   return t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
 }
 function applyTheme() {
-  const t = themePref();
-  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   const dark = effectiveDark();
-  $('meta[name="theme-color"]').content = '#1F3864';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('meta[name="theme-color"]').content = dark ? '#0b0f16' : '#f2f3f6';
   const b = $('#themeBtn');
-  if (b) { b.innerHTML = icon(dark ? 'sun' : 'moon'); b.title = dark ? 'Svijetla tema' : 'Tamna tema'; }
+  if (b) { b.innerHTML = icon(dark ? 'sun' : 'moon'); b.title = dark ? 'Svetla tema' : 'Tamna tema'; }
 }
 function setTheme(t) { LS.set('pk_theme', t); applyTheme(); }
 
@@ -82,7 +84,7 @@ function toast(msg, { err = false, action = null, ms = 3200 } = {}) {
     t.append(b);
   }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, action ? 6000 : ms);
+  toastTimer = setTimeout(hideToast, action ? Math.max(6000, ms) : ms);
 }
 function hideToast() { $('#toast').classList.remove('show'); }
 
@@ -141,6 +143,7 @@ async function loadUsers() {
 
 // ---------- prijava ----------
 function showLogin(msg = '') {
+  document.body.className = 'lg';
   $('#shell').hidden = true;
   $('#login').hidden = false;
   const sel = $('#loginUser');
@@ -183,7 +186,7 @@ async function onLogin(ev) {
   const uid = $('#loginUser').value, pw = $('#loginPw').value, remember = $('#loginRemember').checked;
   if (!uid || !pw) return;
   const btn = $('#loginBtn');
-  btn.disabled = true; btn.textContent = 'Provjeravam…'; $('#loginErr').textContent = '';
+  btn.disabled = true; btn.textContent = 'Proveravam…'; $('#loginErr').textContent = '';
   try {
     const res = await authenticate(uid, pw);
     const sess = { uid, k: await C.exportKey(res.key), salt: res.salt, iter: res.iter, exp: Date.now() + SESSION_DAYS * 864e5 };
@@ -193,10 +196,10 @@ async function onLogin(ev) {
     $('#loginPw').value = '';
     await enter(uid, res.key, res.salt, res.iter, res.doc, { dirty: res.dirty, mismatch: res.mismatch });
   } catch (e) {
-    $('#loginErr').textContent = e.message || 'Prijava nije uspjela.';
+    $('#loginErr').textContent = e.message || 'Prijava nije uspela.';
     $('#loginPw').select();
   } finally {
-    btn.disabled = false; btn.textContent = 'Prijava';
+    btn.disabled = false; btn.innerHTML = 'Prijava <i>→</i>';
   }
 }
 
@@ -241,9 +244,10 @@ async function enter(uid, key, salt, iter, doc, { dirty = false, mismatch = fals
   S.token = await loadToken();
   S.period = C.latestOpenPeriod(S.doc);
   S.year = C.periodYear(S.period);
-  S.view = 'unos'; S.editId = null;
+  S.view = 'unos'; S.editId = null; S.drafts = {}; S.lastDate = null;
   LS.set('pk_last_user', uid);
   await saveLocal();
+  document.body.className = 'iu-grain';
   $('#login').hidden = true;
   $('#shell').hidden = false;
   $('#who').textContent = S.doc.profile.name || S.user.name;
@@ -253,11 +257,27 @@ async function enter(uid, key, salt, iter, doc, { dirty = false, mismatch = fals
   syncNow();
 }
 
-function logout() {
-  if (S.meta.dirty && S.token) syncNow();
-  LS.del('pk_sess'); SS.del('pk_sess');
-  Object.assign(S, { uid: null, key: null, salt: null, doc: null, token: null, editId: null });
+// pre odjave posalji ono sto ceka (najduze 8 s); sta ne prodje ostaje sifrovano na uredjaju
+async function logout() {
+  if (S.leaving) return;
+  S.leaving = true;
+  let unsent = false;
+  try {
+    clearTimeout(S.sync.timer);
+    if (S.meta.dirty && S.token && !S.pwMismatch) {
+      toast('Šaljem neposlate unose…', { ms: 9000 });
+      const send = async () => { for (let i = 0; i < 3 && S.meta.dirty; i++) if (!(await syncNow())) break; };
+      await Promise.race([send(), new Promise((r) => { setTimeout(r, 8000); })]);
+      hideToast();
+      unsent = S.meta.dirty;
+    }
+    await S.saveChain;
+  } finally {
+    LS.del('pk_sess'); SS.del('pk_sess');
+    Object.assign(S, { uid: null, key: null, salt: null, doc: null, token: null, editId: null, drafts: {}, leaving: false });
+  }
   showLogin();
+  if (unsent) toast('Odjavljen. Neposlati unosi čekaju na ovom uređaju i poslaće se posle sledeće prijave.', { ms: 7000 });
 }
 
 // ---------- sinhronizacija ----------
@@ -266,7 +286,7 @@ function setSync(state, err = '') {
   const chip = $('#syncChip');
   if (!chip) return;
   let cls = '', lbl = '', title = '';
-  if (S.pwMismatch) { cls = 'error'; lbl = 'Šifra promijenjena'; title = 'Šifra je promijenjena na drugom uređaju — odjavi se i prijavi novom šifrom.'; }
+  if (S.pwMismatch) { cls = 'error'; lbl = 'Šifra promenjena'; title = 'Šifra je promenjena na drugom uređaju — odjavi se i prijavi novom šifrom.'; }
   else if (state === 'busy') { cls = 'busy'; lbl = 'Sinhronizujem…'; }
   else if (state === 'error') { cls = 'error'; lbl = 'Greška'; title = err; }
   else if (!S.token) { cls = S.meta.dirty ? 'pending' : ''; lbl = 'Samo ovaj uređaj'; title = 'Unosi se čuvaju na ovom uređaju. Za čuvanje na GitHubu dodaj token u Podešavanjima.'; }
@@ -290,7 +310,7 @@ function commitMessage() {
   return `Prekovremeni: ${S.doc.profile.name || S.uid} — ${C.fmtDate(C.toISO(d))} ${hhmm(d)}`;
 }
 
-// bez tokena: samo povuci (tudje izmjene). Sa tokenom: povuci, spoji, posalji.
+// bez tokena: samo povuci (tudje izmene). Sa tokenom: povuci, spoji, posalji.
 function syncNow({ force = false, quiet = true } = {}) {
   if (!S.key || S.pwMismatch) { setSync('idle'); return Promise.resolve(false); }
   if (S.sync.running) { S.sync.again = true; return S.sync.running; }
@@ -307,7 +327,7 @@ function syncNow({ force = false, quiet = true } = {}) {
         if (remote) {
           if (remote.blob.salt !== S.salt || remote.blob.iter !== S.iter) {
             S.pwMismatch = true;
-            throw new Error('Šifra je promijenjena na drugom uređaju — odjavi se i prijavi novom šifrom.');
+            throw new Error('Šifra je promenjena na drugom uređaju — odjavi se i prijavi novom šifrom.');
           }
           rdoc = await C.decryptDoc(remote.blob, S.key);
         }
@@ -322,12 +342,14 @@ function syncNow({ force = false, quiet = true } = {}) {
             throw e;
           }
         }
+        if (uid !== S.uid || !S.doc) return true; // odjava u medjuvremenu
         const changed = C.canonical(merged) !== C.canonical(S.doc);
         S.doc = S.ver === startVer ? merged : C.mergeDocs(S.doc, merged);
         if (S.token) { S.meta.dirty = S.ver !== startVer; S.meta.lastSync = Date.now(); }
+        else if (rdoc) S.meta.dirty = C.canonical(S.doc) !== C.canonical(rdoc);
         await saveLocal();
         setSync('ok');
-        if (changed) render();
+        if (changed) refreshView();
         return true;
       }
     } catch (e) {
@@ -338,7 +360,7 @@ function syncNow({ force = false, quiet = true } = {}) {
       else if (e instanceof TypeError) msg = 'Nema veze sa GitHubom.';
       setSync('error', msg);
       if (!quiet) toast(msg, { err: true });
-      if (S.view === 'postavke') render();
+      if (S.view === 'postavke') refreshView();
       return false;
     } finally {
       S.sync.running = null;
@@ -348,7 +370,7 @@ function syncNow({ force = false, quiet = true } = {}) {
   return S.sync.running;
 }
 
-// ---------- izmjene ----------
+// ---------- izmene ----------
 function mutate(msg, opts) {
   S.ver++;
   S.meta.dirty = true;
@@ -361,22 +383,110 @@ const period = (pid = S.period) => C.getPeriod(S.doc, pid);
 const isOpen = (pid = S.period) => period(pid)?.status === 'open';
 
 // ---------- render ----------
-function render() {
+// osvezavanje iz pozadine: ne sme da obrise ono sto se upravo kuca
+function refreshView() {
+  if (S.view === 'postavke' && [...document.querySelectorAll('#view input')].some((i) => i.value !== i.defaultValue)) return;
+  render({ keep: true });
+}
+function render({ keep = false } = {}) {
   if (!S.doc) return;
+  const ae = keep && document.activeElement?.closest?.('#entryForm') ? document.activeElement : null;
+  const focus = ae?.name ? { name: ae.name, a: ae.selectionStart, b: ae.selectionEnd } : null;
+  S.renderDay = C.todayISO();
   renderTabs();
   setSync(S.sync.state);
   const v = $('#view');
-  const banner = S.pwMismatch
-    ? `<div class="banner err">${icon('alert')}<div>Šifra je promijenjena na drugom uređaju. Ovdje vidiš lokalne podatke, ali se ne šalju na GitHub. <button class="link" data-act="logout">Odjavi se</button> i prijavi novom šifrom.</div></div>`
-    : '';
-  if (S.view === 'pregled') v.innerHTML = banner + viewPregled();
-  else if (S.view === 'postavke') v.innerHTML = banner + viewPostavke();
-  else { v.innerHTML = banner + viewUnos(); wireForm(); }
+  if (S.view === 'pregled') { $('#heroBody').innerHTML = heroPregled(); v.innerHTML = banners() + viewPregled(); }
+  else if (S.view === 'postavke') { $('#heroBody').innerHTML = heroPostavke(); v.innerHTML = banners() + viewPostavke(); }
+  else { $('#heroBody').innerHTML = heroUnos(); v.innerHTML = banners() + viewUnos(); wireForm(keep); }
+  if (focus) {
+    const el = $('#entryForm')?.elements[focus.name];
+    if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(focus.a, focus.b); } catch { /* datum */ } }
+  }
   if (S.flashId) {
     const row = v.querySelector(`.tr[data-id="${S.flashId}"]`);
     if (row) row.classList.add('flash');
     S.flashId = null;
   }
+}
+
+function banners() {
+  let out = '';
+  if (S.pwMismatch) {
+    out += `<div class="banner err">${icon('alert')}<div>Šifra je promenjena na drugom uređaju. Ovde vidiš lokalne podatke, ali se ne šalju na GitHub. <button class="link" data-act="logout">Odjavi se</button> i prijavi novom šifrom.</div></div>`;
+  } else if (!S.token && S.meta.dirty && S.view !== 'postavke' && Number(LS.get('pk_tokwarn') || 0) < Date.now()) {
+    out += `<div class="banner warn">${icon('alert')}<div><b>Unosi su samo na ovom uređaju.</b> Ako se telefon izgubi ili obriše pregledač, nestaju. <button class="link" data-act="sync">Poveži GitHub</button><button class="link quiet" data-act="tok-later">Podseti me za 7 dana</button></div></div>`;
+  }
+  const due = S.view === 'unos' ? C.duePeriod(S.doc) : null;
+  if (due) {
+    out += `<div class="banner info">${icon('calendar')}<div><b>${C.periodLabel(due.id)} još nije predat.</b> ${due.id === S.period
+      ? '<button class="link" data-act="close">Zaključi period</button>'
+      : `<button class="link" data-open-period="${due.id}">Otvori ga</button>`}</div></div>`;
+  }
+  return out;
+}
+
+// ---------- tamno Invenda zaglavlje ----------
+const kpi = (ic, label, value, unit, sub, cls = '') => `
+  <div class="iu-kpi ${cls}"><div class="iu-kpi-top"><span class="iu-kpi-label">${label}</span><span class="iu-kpi-ico">${icon(ic)}</span></div>
+  <div class="iu-kpi-value">${value}${unit ? `<small>${unit}</small>` : ''}</div><div class="iu-kpi-sub">${sub}</div></div>`;
+const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? few : many);
+
+function heroUnos() {
+  const pid = S.period, open = isOpen(pid);
+  const st = C.periodStats(C.entriesOf(S.doc, pid));
+  const ps = C.sortedPeriods(S.doc), idx = ps.findIndex((x) => x.id === pid), last = idx >= ps.length - 1;
+  const [m, y] = C.periodLabel(pid).split(' ');
+  return `
+  <div class="iu-hero-top">
+    <span class="iu-eyebrow hide-m">Obračunski period</span>
+    ${open ? '<span class="iu-live"><i></i>Otvoren</span>' : `<span class="hero-closed">${icon('lock')}Predat</span>`}
+    <span class="iu-spacer"></span>
+    <button class="iu-hbtn round" data-act="prev" ${idx <= 0 ? 'disabled' : ''} aria-label="Prethodni period" title="Prethodni period">${icon('left')}</button>
+    <button class="iu-hbtn round" data-act="next" aria-label="${last ? 'Otvori novi period' : 'Sledeći period'}" title="${last ? 'Otvori novi period' : 'Sledeći period'}">${icon(last ? 'plus' : 'right')}</button>
+  </div>
+  <h1 class="iu-hero-title">${m} <span class="dim">${y}</span></h1>
+  <div class="iu-kpis">
+    ${kpi('clock', 'Ukupno', C.fmtHours(st.total), 'h', 'u ovom periodu', 'main')}
+    ${kpi('list', 'Unosi', st.count, '', st.count ? `prosek ${C.fmtH(Math.round(st.avg * 10) / 10)}` : 'još nema unosa')}
+    ${kpi('calendar', 'Dani', st.days, '', 'sa prekovremenim')}
+    ${kpi('sun', 'Vikend', C.fmtHours(st.weekend), 'h', `${st.total ? Math.round(st.weekend / st.total * 100) : 0}% od ukupno`, 'warn')}
+  </div>`;
+}
+
+function yearData() {
+  const years = [...new Set(C.sortedPeriods(S.doc).map((p) => C.periodYear(p.id)))];
+  if (!years.includes(S.year)) S.year = years.at(-1);
+  const ps = C.sortedPeriods(S.doc).filter((p) => C.periodYear(p.id) === S.year);
+  const all = C.live(S.doc).filter((e) => ps.some((p) => p.id === e.period));
+  const per = ps.map((p) => ({ p, st: C.periodStats(C.entriesOf(S.doc, p.id)) }));
+  const topIdx = per.reduce((bi, x, i) => (x.st.total > (per[bi]?.st.total ?? -1) ? i : bi), 0);
+  return { years, all, per, topIdx, st: C.periodStats(all) };
+}
+
+function heroPregled() {
+  const { years, per, st, topIdx } = yearData();
+  const avgP = per.length ? st.total / per.length : 0;
+  return `
+  <div class="iu-hero-top">
+    <span class="iu-eyebrow">Godišnji pregled</span><span class="iu-spacer"></span>
+    ${years.length > 1 ? years.map((y) => `<button class="iu-hbtn ${y === S.year ? 'on' : ''}" data-year="${y}" aria-pressed="${y === S.year}">${y}</button>`).join('') : ''}
+    <button class="iu-hbtn primary" data-act="xls-year">${icon('down')}Excel ${S.year}</button>
+  </div>
+  <h1 class="iu-hero-title">Pregled <span class="dim">${S.year}</span></h1>
+  <div class="iu-kpis">
+    ${kpi('clock', 'Ukupno', C.fmtHours(st.total), 'h', `${per.length} ${plural(per.length, 'period', 'perioda', 'perioda')}`, 'main')}
+    ${kpi('chart', 'Prosek', C.fmtHours(Math.round(avgP * 10) / 10), 'h', `najviše: ${per.length ? C.periodLabel(per[topIdx].p.id).split(' ')[0] : '—'}`)}
+    ${kpi('list', 'Unosi', st.count, '', `${st.days} ${plural(st.days, 'dan', 'dana', 'dana')} sa unosima`)}
+    ${kpi('sun', 'Vikend', C.fmtHours(st.weekend), 'h', `${st.total ? Math.round(st.weekend / st.total * 100) : 0}% od ukupno`, 'warn')}
+  </div>`;
+}
+
+function heroPostavke() {
+  return `
+  <div class="iu-hero-top"><span class="iu-eyebrow">Prekovremeni ${VERSION}</span></div>
+  <h1 class="iu-hero-title">Podešavanja <span class="dim">i čuvanje</span></h1>
+  <p class="iu-hero-sub">Profil za obrazac, veza sa GitHubom, šifra i rezervna kopija.</p>`;
 }
 
 function renderTabs() {
@@ -391,8 +501,6 @@ function viewUnos() {
   const p = period(pid);
   const list = C.entriesOf(S.doc, pid);
   const st = C.periodStats(list);
-  const ps = C.sortedPeriods(S.doc);
-  const idx = ps.findIndex((x) => x.id === pid);
   const open = p?.status === 'open';
   const maxH = Math.max(1, ...list.map((e) => e.hours));
 
@@ -404,30 +512,14 @@ function viewUnos() {
       <span class="c-desc">${esc(e.desc)}</span>
       <span class="c-h"><i style="width:${Math.round(e.hours / maxH * 100)}%"></i><b>${e.expr ? `<abbr title="${esc(e.expr.replace(/\+/g, ' + '))}">${C.fmtH(e.hours)}</abbr>` : C.fmtH(e.hours)}</b></span>
       <span class="c-note">${esc(e.note || '')}</span>
-      <span class="c-act">${open
-        ? `<button class="icon-btn" data-act="edit" data-id="${e.id}" aria-label="Izmijeni" title="Izmijeni">${icon('edit')}</button><button class="icon-btn del" data-act="del" data-id="${e.id}" aria-label="Obriši" title="Obriši">${icon('trash')}</button>`
+      <span class="c-act"><button class="icon-btn" data-act="repeat" data-id="${e.id}" aria-label="Ponovi unos" title="Ponovi sa današnjim datumom">${icon('copy')}</button>${open
+        ? `<button class="icon-btn" data-act="edit" data-id="${e.id}" aria-label="Izmeni" title="Izmeni">${icon('edit')}</button><button class="icon-btn del" data-act="del" data-id="${e.id}" aria-label="Obriši" title="Obriši">${icon('trash')}</button>`
         : ''}</span>
     </div>`).join('');
 
   return `
-  <div class="period-bar">
-    <button class="icon-btn" data-act="prev" ${idx <= 0 ? 'disabled' : ''} aria-label="Prethodni period">${icon('left')}</button>
-    <div class="period-title">
-      <h1>${C.periodLabel(pid)}</h1>
-      ${open ? `<span class="pill open">${icon('unlock')}Otvoren</span>` : `<span class="pill closed">${icon('lock')}Predat</span>`}
-    </div>
-    <button class="icon-btn" data-act="next" aria-label="${idx >= ps.length - 1 ? 'Novi period' : 'Sljedeći period'}" title="${idx >= ps.length - 1 ? 'Otvori novi period' : 'Sljedeći period'}">${icon(idx >= ps.length - 1 ? 'plus' : 'right')}</button>
-  </div>
   <div class="unos-grid">
     <div class="unos-side">
-      <section class="card hero">
-        <div class="hero-total"><span class="big num">${C.fmtHours(st.total)}<small>h</small></span><span>ukupno u periodu</span></div>
-        <div class="hero-stats">
-          <div><b>${st.count}</b><span>unosa</span></div>
-          <div><b>${st.days}</b><span>dana</span></div>
-          <div><b>${C.fmtH(st.weekend)}</b><span>vikendom</span></div>
-        </div>
-      </section>
       ${open ? formHtml() : `
       <section class="card locked">
         <p>${icon('lock')} Period <b>${C.periodLabel(pid)}</b> je predat${p.closedAt ? ` (${C.fmtDate(C.toISO(new Date(p.closedAt)))})` : ''}. Unosi su zaključani.</p>
@@ -436,7 +528,7 @@ function viewUnos() {
     </div>
     <div class="unos-main">
       <section class="card">
-        <div class="card-h"><h2>Unosi</h2><span class="muted">${st.count ? `${st.count} ${st.count === 1 ? 'unos' : st.count < 5 ? 'unosa' : 'unosa'}` : ''}</span></div>
+        <div class="card-h"><h2>Unosi</h2><span class="muted">${st.count ? `${st.count} ${plural(st.count, 'unos', 'unosa', 'unosa')}` : ''}</span></div>
         ${list.length ? `<div class="tbl">
           <div class="tr th"><span class="c-n">R.br.</span><span>Datum</span><span>Dan</span><span>Opis rada</span><span style="text-align:right;padding-right:6px">Sati</span><span>Napomena</span><span></span></div>
           ${rows}
@@ -445,19 +537,15 @@ function viewUnos() {
         : `<div class="empty">${open ? 'Još nema unosa u ovom periodu. Dodaj prvi unos.' : 'U ovom periodu nema unosa.'}</div>`}
       </section>
       <section class="card">
-        <div class="card-h"><h2>Pregled perioda</h2></div>
+        <div class="card-h"><h2>Obrazac za predaju</h2><span class="muted">Excel ili A4 sa potpisima</span></div>
         <div class="sum-grid">
-          <div><span>Ukupno sati</span><b>${C.fmtH(st.total)}</b></div>
-          <div><span>Broj unosa</span><b>${st.count}</b></div>
-          <div><span>Broj dana sa unosima</span><b>${st.days}</b></div>
-          <div><span>Prosječno sati po unosu</span><b>${st.count ? C.fmtH(Math.round(st.avg * 10) / 10) : '—'}</b></div>
+          <div><span>Prosečno sati po unosu</span><b>${st.count ? C.fmtH(Math.round(st.avg * 10) / 10) : '—'}</b></div>
           <div><span>Najduži pojedinačni unos</span><b>${st.count ? C.fmtH(st.max) : '—'}</b></div>
-          <div><span>Sati odrađeni vikendom</span><b>${C.fmtH(st.weekend)}</b></div>
         </div>
         <div class="actions">
           <button class="btn" data-act="xls-month">${icon('down')}Excel</button>
           <button class="btn" data-act="print">${icon('print')}Štampaj / PDF</button>
-          ${open ? `<button class="btn gold" data-act="close">${icon('check')}Zaključi period</button>` : ''}
+          ${open ? `<button class="btn primary" data-act="close">${icon('check')}Zaključi period</button>` : ''}
         </div>
       </section>
     </div>
@@ -467,21 +555,26 @@ function viewUnos() {
 function formHtml() {
   const e = S.editId ? S.doc.entries.find((x) => x.id === S.editId) : null;
   const sug = C.descSuggestions(S.doc);
-  const date = e ? e.date : (S.lastDate || C.todayISO());
+  const today = C.todayISO();
+  const d = S.drafts[S.editId || 'new'] || {};
+  const date = d.dateTouched ? d.date : e ? e.date : (S.lastDateOn === today && S.lastDate) || today;
+  const val = (k, saved) => esc(d[k] ?? saved);
+  const per = d.period || e?.period;
   const periods = C.sortedPeriods(S.doc).filter((p) => p.status === 'open' || p.id === e?.period);
   return `
   <form id="entryForm" class="card ${e ? 'editing' : ''}" autocomplete="off" novalidate>
-    <div class="card-h"><h2>${e ? 'Izmjena unosa' : 'Novi unos'}</h2>${e ? '<button type="button" class="link" data-act="cancel-edit" style="margin-left:auto">Otkaži</button>' : ''}</div>
+    <div class="card-h"><h2>${e ? 'Izmena unosa' : 'Novi unos'}</h2>${e ? '<button type="button" class="link" data-act="cancel-edit" style="margin-left:auto">Otkaži</button>' : ''}</div>
     <div class="card-b">
       <div class="form-grid">
         <label class="f">Datum <input class="in" type="date" name="date" value="${date}" required></label>
-        <label class="f">Sati <input class="in num" name="hours" inputmode="decimal" enterkeyhint="next" placeholder="npr. 2 ili 3+4" value="${e ? esc(e.expr || C.fmtHours(e.hours)) : ''}" required></label>
-        <label class="f wide">Opis rada <input class="in" name="desc" list="descList" enterkeyhint="next" maxlength="200" placeholder="npr. Support Simplix" value="${e ? esc(e.desc) : ''}" required></label>
-        <label class="f wide">Napomena <input class="in" name="note" maxlength="200" enterkeyhint="done" placeholder="nije obavezno" value="${e ? esc(e.note || '') : ''}"></label>
-        ${e && periods.length > 1 ? `<label class="f wide">Period <select class="in" name="period">${periods.map((p) => `<option value="${p.id}" ${p.id === e.period ? 'selected' : ''}>${C.periodLabel(p.id)}</option>`).join('')}</select></label>` : ''}
+        <label class="f">Sati <input class="in num" name="hours" inputmode="decimal" enterkeyhint="next" placeholder="npr. 2 ili 3+4" value="${val('hours', e ? e.expr || C.fmtHours(e.hours) : '')}" required></label>
+        <label class="f wide">Opis rada <input class="in" name="desc" list="descList" enterkeyhint="next" maxlength="200" placeholder="npr. Support Simplix" value="${val('desc', e ? e.desc : '')}" required></label>
+        <label class="f wide">Napomena <input class="in" name="note" maxlength="200" enterkeyhint="done" placeholder="nije obavezno" value="${val('note', e?.note || '')}"></label>
+        ${e && periods.length > 1 ? `<label class="f wide">Period <select class="in" name="period">${periods.map((p) => `<option value="${p.id}" ${p.id === per ? 'selected' : ''}>${C.periodLabel(p.id)}</option>`).join('')}</select></label>` : ''}
       </div>
-      <div class="quick" aria-label="Brzi izbor sati"><span>Sati:</span>${[1, 2, 3, 4, 6, 8].map((h) => `<button type="button" class="chip h" data-hours="${h}">${h}</button>`).join('')}</div>
+      <div class="quick hrs" aria-label="Brzi izbor sati">${[1, 2, 3, 4, 6, 8].map((h) => `<button type="button" class="chip h" data-hours="${h}">${h}</button>`).join('')}<button type="button" class="chip h ins" data-ins="+" title="Saberi, npr. 3+4" aria-label="Plus">+</button><button type="button" class="chip h ins" data-ins=":" title="Sati i minuti, npr. 1:30" aria-label="Dvotačka">:</button></div>
       ${sug.top.length ? `<div class="quick" aria-label="Česti opisi"><span>Često:</span>${sug.top.map((d) => `<button type="button" class="chip" data-desc="${esc(d)}" title="${esc(d)}">${esc(d)}</button>`).join('')}</div>` : ''}
+      <div class="form-warn" id="formWarn" aria-live="polite"></div>
       <div class="form-foot">
         <span class="hint" id="formHint"><span class="day-hint" id="dayHint"></span></span>
         <button class="btn primary" type="submit">${e ? `${icon('check')}Sačuvaj` : `${icon('plus')}Dodaj unos`}</button>
@@ -491,7 +584,7 @@ function formHtml() {
   </form>`;
 }
 
-function wireForm() {
+function wireForm(keep = false) {
   const f = $('#entryForm');
   if (!f) return;
   const upd = () => {
@@ -504,17 +597,40 @@ function wireForm() {
       else { txt = 'Sati: broj do 24 (npr. 2, 1,5, 3+4 ili 1:30)'; hint.classList.add('bad'); }
     } else hint.classList.remove('bad');
     hint.innerHTML = txt;
+    const warn = [];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      const per = f.period?.value || S.period;
+      const c = C.checkEntry(S.doc, { id: S.editId, date: d, period: per });
+      if (c.future) warn.push('Datum je u budućnosti.');
+      if (c.outside) warn.push(`Datum ne odgovara periodu ${C.periodLabel(per)}.`);
+      if (c.same.length) warn.push(`Za ovaj dan već postoji: ${c.same.map((x) => `${C.fmtH(x.hours)} ${x.desc}`).join(', ')}.`);
+    }
+    $('#formWarn').innerHTML = warn.map((w) => `<p>${icon('alert')}<span>${esc(w)}</span></p>`).join('');
   };
-  f.addEventListener('input', upd);
+  const key = S.editId || 'new';
+  const keepDraft = (dateTouched = false) => {
+    S.drafts[key] = { date: f.date.value, hours: f.hours.value, desc: f.desc.value, note: f.note.value, period: f.period?.value,
+      dateTouched: dateTouched || !!S.drafts[key]?.dateTouched };
+  };
+  f.addEventListener('input', (ev) => { keepDraft(ev.target.name === 'date'); upd(); });
+  // numericka tastatura na telefonu nema + i : — dugmad ih ubacuju na mesto kursora i ne zatvaraju tastaturu
+  f.addEventListener('pointerdown', (ev) => { if (ev.target.closest('[data-ins]')) ev.preventDefault(); });
   f.addEventListener('submit', onSubmitEntry);
   f.addEventListener('click', (ev) => {
+    const ins = ev.target.closest('[data-ins]');
+    if (ins) {
+      const x = f.hours, a = x.selectionStart ?? x.value.length, b = x.selectionEnd ?? a;
+      x.focus();
+      x.setRangeText(ins.dataset.ins, a, b, 'end');
+      keepDraft(); upd();
+    }
     const h = ev.target.closest('[data-hours]');
-    if (h) { f.hours.value = h.dataset.hours; upd(); (f.desc.value ? f.querySelector('[type=submit]') : f.desc).focus(); }
+    if (h) { f.hours.value = h.dataset.hours; keepDraft(); upd(); (f.desc.value ? f.querySelector('[type=submit]') : f.desc).focus(); }
     const d = ev.target.closest('[data-desc]');
-    if (d) { f.desc.value = d.dataset.desc; upd(); (f.hours.value ? f.querySelector('[type=submit]') : f.hours).focus(); }
+    if (d) { f.desc.value = d.dataset.desc; keepDraft(); upd(); (f.hours.value ? f.querySelector('[type=submit]') : f.hours).focus(); }
   });
   upd();
-  if (S.editId) setTimeout(() => { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.desc.focus(); }, 30);
+  if (S.editId && !keep) setTimeout(() => { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.desc.focus(); }, 30);
 }
 
 function onSubmitEntry(ev) {
@@ -533,6 +649,9 @@ function onSubmitEntry(ev) {
     toast(!ph && f.hours.value.trim() ? 'Sati nisu ispravni (npr. 2, 1,5, 3+4).' : 'Popuni datum, opis rada i sate.', { err: true });
     return;
   }
+  const dup = C.findDuplicate(S.doc, { id: S.editId, date, desc, hours: ph.hours });
+  if (dup && !confirm(`Isti unos već postoji: ${C.fmtDate(date)} — ${desc}, ${C.fmtH(ph.hours)} (${C.periodLabel(dup.period)}).\n\nSačuvati ipak?`)) return;
+  delete S.drafts[S.editId || 'new'];
   const now = Date.now();
   if (S.editId) {
     const e = S.doc.entries.find((x) => x.id === S.editId);
@@ -542,11 +661,11 @@ function onSubmitEntry(ev) {
       S.flashId = e.id;
     }
     S.editId = null;
-    mutate('Unos izmijenjen.');
+    mutate('Unos izmenjen.');
   } else {
     const e = { id: C.uid(), date, desc, hours: ph.hours, expr: ph.expr, note, period: S.period, c: now, u: now };
     S.doc.entries.push(e);
-    S.lastDate = date;
+    S.lastDate = date; S.lastDateOn = C.todayISO();
     S.flashId = e.id;
     mutate(`Dodano: ${C.fmtH(ph.hours)} — ${desc}`);
     const nf = $('#entryForm');
@@ -556,33 +675,15 @@ function onSubmitEntry(ev) {
 
 // ---------- pogled: Pregled ----------
 function viewPregled() {
-  const years = [...new Set(C.sortedPeriods(S.doc).map((p) => C.periodYear(p.id)))];
-  if (!years.includes(S.year)) S.year = years.at(-1);
-  const ps = C.sortedPeriods(S.doc).filter((p) => C.periodYear(p.id) === S.year);
-  const all = C.live(S.doc).filter((e) => ps.some((p) => p.id === e.period));
-  const st = C.periodStats(all);
-  const per = ps.map((p) => ({ p, st: C.periodStats(C.entriesOf(S.doc, p.id)) }));
+  const { all, per, topIdx, st } = yearData();
   const maxP = Math.max(1, ...per.map((x) => x.st.total));
-  const avgP = per.length ? st.total / per.length : 0;
-  const topIdx = per.reduce((bi, x, i) => (x.st.total > (per[bi]?.st.total ?? -1) ? i : bi), 0);
   const wd = C.weekdayHours(all);
   const maxW = Math.max(1, ...wd);
   const kw = C.keywordHours(all, 8);
   const maxK = Math.max(1, ...kw.map((k) => k.hours));
-  const wdNames = ['Ponedjeljak', 'Utorak', 'Srijeda', 'Četvrtak', 'Petak', 'Subota', 'Nedjelja'];
+  const wdNames = ['Ponedeljak', 'Utorak', 'Sreda', 'Četvrtak', 'Petak', 'Subota', 'Nedelja'];
 
   return `
-  <div class="year-bar">
-    <h1>Pregled ${S.year}</h1>
-    ${years.length > 1 ? `<div class="seg" role="group" aria-label="Godina">${years.map((y) => `<button data-year="${y}" aria-pressed="${y === S.year}">${y}</button>`).join('')}</div>` : ''}
-    <button class="btn" data-act="xls-year">${icon('down')}Excel ${S.year}</button>
-  </div>
-  <div class="tiles">
-    <section class="card tile"><span>Ukupno sati</span><b>${C.fmtHours(st.total)} h</b><small>${per.length} ${per.length === 1 ? 'period' : 'perioda'}</small></section>
-    <section class="card tile"><span>Prosjek po mjesecu</span><b>${C.fmtHours(Math.round(avgP * 10) / 10)} h</b><small>najviše: ${per.length ? C.periodLabel(per[topIdx].p.id).split(' ')[0] : '—'}</small></section>
-    <section class="card tile"><span>Broj unosa</span><b>${st.count}</b><small>${st.days} dana sa unosima</small></section>
-    <section class="card tile"><span>Vikendom</span><b>${C.fmtHours(st.weekend)} h</b><small>${st.total ? Math.round(st.weekend / st.total * 100) : 0}% od ukupno</small></section>
-  </div>
   <section class="card">
     <div class="card-h"><h2>Sati po periodu</h2></div>
     <div class="card-b">
@@ -592,7 +693,7 @@ function viewPregled() {
           const show = hi || i === topIdx;
           return `<div class="col ${hi ? 'hi' : ''}" title="${C.periodLabel(x.p.id)}: ${C.fmtH(x.st.total)} · ${x.st.count} unosa${hi ? ' · otvoren' : ''}">
             <span class="val ${show ? '' : 'quiet'}">${C.fmtHours(x.st.total)}</span>
-            <div class="bar" style="height:${Math.max(1, x.st.total / maxP * 100)}%"></div></div>`;
+            <div class="bar" style="--h:${Math.max(.01, x.st.total / maxP).toFixed(4)}"></div></div>`;
         }).join('')}
       </div>
       <div class="col-labels">${per.map((x) => `<span>${C.periodShort(x.p.id).split(' ')[0]}</span>`).join('')}</div>
@@ -607,7 +708,7 @@ function viewPregled() {
       </div>
     </section>
     <section class="card">
-      <div class="card-h"><h2>Najčešći rad</h2><span class="muted">ključne riječi iz opisa, sati</span></div>
+      <div class="card-h"><h2>Najčešći rad</h2><span class="muted">ključne reči iz opisa, sati</span></div>
       <div class="card-b hbars">
         ${kw.length ? kw.map((k) => `<div class="hb" title="${esc(k.word)}: ${C.fmtH(k.hours)} u ${k.count} unosa"><span class="lab">${esc(k.word)}</span><span class="track"><span class="fill" style="width:${k.hours / maxK * 100}%"></span></span><span class="v">${C.fmtHours(k.hours)}</span></div>`).join('') : '<p class="muted">Nema podataka.</p>'}
       </div>
@@ -649,11 +750,11 @@ function viewPostavke() {
     <section class="card" id="syncCard">
       <div class="card-h"><h2>Čuvanje na GitHubu</h2></div>
       <div class="card-b">
-        <p>Unosi se uvijek čuvaju na ovom uređaju. Da bi bili isti na telefonu i računaru, aplikacija ih šalje (šifrovane tvojom šifrom) u repozitorij <b>${C.REPO}</b>. Za slanje treba GitHub token — unosi se <b>jednom po uređaju</b>.</p>
+        <p>Unosi se uvek čuvaju na ovom uređaju. Da bi bili isti na telefonu i računaru, aplikacija ih šalje (šifrovane tvojom šifrom) u repozitorijum <b>${C.REPO}</b>. Za slanje treba GitHub token — unosi se <b>jednom po uređaju</b>.</p>
         ${S.token ? `
           <div class="status-line ${syncOk ? 'ok' : 'err'}"><span class="dot"></span>${syncOk
-            ? `Povezano · ${S.meta.lastSync ? `zadnje slanje ${C.fmtDate(C.toISO(new Date(S.meta.lastSync)))} u ${hhmm(S.meta.lastSync)}` : 'još nije slano'}${S.meta.dirty ? ' · ima izmjena koje čekaju' : ''}`
-            : esc(S.pwMismatch ? 'Šifra je promijenjena na drugom uređaju.' : S.sync.err)}</div>
+            ? `Povezano · ${S.meta.lastSync ? `zadnje slanje ${C.fmtDate(C.toISO(new Date(S.meta.lastSync)))} u ${hhmm(S.meta.lastSync)}` : 'još nije slano'}${S.meta.dirty ? ' · ima izmena koje čekaju' : ''}`
+            : esc(S.pwMismatch ? 'Šifra je promenjena na drugom uređaju.' : S.sync.err)}</div>
           <div class="row">
             <button class="btn small" data-act="sync-now">${icon('refresh')}Sinhronizuj sad</button>
             <button class="btn small danger" data-act="token-del">Ukloni token sa ovog uređaja</button>
@@ -663,7 +764,7 @@ function viewPostavke() {
             <li>Otvori <a href="${TOKEN_URL}" target="_blank" rel="noopener"><b>GitHub → novi token</b></a> (prijavljen kao TR1FA).</li>
             <li>Kod <b>Repository access</b> izaberi <b>Only select repositories → Prekovremeni</b>.</li>
             <li>Kod <b>Permissions → Contents</b> mora stajati <b>Read and write</b>.</li>
-            <li><b>Generate token</b>, kopiraj ga i zalijepi ovdje.</li>
+            <li><b>Generate token</b>, kopiraj ga i zalepi ovde.</li>
           </ol>
           <form class="row" id="tokenForm">
             <input class="in" name="token" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:1;min-width:220px">
@@ -673,16 +774,16 @@ function viewPostavke() {
     </section>
 
     <section class="card">
-      <div class="card-h"><h2>Promjena šifre</h2></div>
+      <div class="card-h"><h2>Promena šifre</h2></div>
       <form class="card-b" id="pwForm">
-        ${S.token ? '' : '<p>Za promjenu šifre prvo poveži GitHub (iznad), da nova šifra važi na svim uređajima.</p>'}
+        ${S.token ? '' : '<p>Za promenu šifre prvo poveži GitHub (iznad), da nova šifra važi na svim uređajima.</p>'}
         <div class="form-2">
           <label class="f">Trenutna šifra <input class="in" type="password" name="old" autocomplete="current-password" ${S.token ? '' : 'disabled'}></label>
           <span></span>
           <label class="f">Nova šifra <input class="in" type="password" name="n1" autocomplete="new-password" ${S.token ? '' : 'disabled'}></label>
           <label class="f">Ponovi novu šifru <input class="in" type="password" name="n2" autocomplete="new-password" ${S.token ? '' : 'disabled'}></label>
         </div>
-        <div class="row"><button class="btn small" type="submit" ${S.token ? '' : 'disabled'}>Promijeni šifru</button></div>
+        <div class="row"><button class="btn small" type="submit" ${S.token ? '' : 'disabled'}>Promeni šifru</button></div>
       </form>
     </section>
 
@@ -690,7 +791,7 @@ function viewPostavke() {
       <div class="card-h"><h2>Izgled</h2></div>
       <div class="card-b">
         <div class="seg" role="group" aria-label="Tema">
-          ${[['auto', 'Kao telefon'], ['light', 'Svijetla'], ['dark', 'Tamna']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${t === v}">${l}</button>`).join('')}
+          ${[['auto', 'Kao telefon'], ['light', 'Svetla'], ['dark', 'Tamna']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${t === v}">${l}</button>`).join('')}
         </div>
       </div>
     </section>
@@ -769,7 +870,7 @@ function printPeriod(pid) {
       <tr><td>Ukupno sati:</td><td>${C.fmtH(st.total)}</td></tr>
       <tr><td>Broj unosa:</td><td>${st.count}</td></tr>
       <tr><td>Broj dana sa unosima:</td><td>${st.days}</td></tr>
-      <tr><td>Prosječno sati po unosu:</td><td>${C.fmtHours(Math.round(st.avg * 10) / 10)} h</td></tr>
+      <tr><td>Prosečno sati po unosu:</td><td>${C.fmtHours(Math.round(st.avg * 10) / 10)} h</td></tr>
       <tr><td>Najduži pojedinačni unos:</td><td>${C.fmtH(st.max)}</td></tr>
       <tr><td>Sati odrađeni vikendom:</td><td>${C.fmtH(st.weekend)}</td></tr>
     </table>
@@ -789,8 +890,24 @@ function deleteEntry(id) {
   e.del = 1; e.u = Date.now();
   if (S.editId === id) S.editId = null;
   mutate(`Obrisano: ${e.desc}`, {
-    action: { label: 'Poništi', fn: () => { e.del = 0; e.u = Date.now(); S.flashId = e.id; mutate('Vraćeno.'); } },
+    action: { label: 'Poništi', fn: () => {
+      const cur = S.doc?.entries.find((x) => x.id === id); // sinhronizacija je mogla da zameni objekat
+      if (!cur) return;
+      cur.del = 0; cur.u = Date.now(); S.flashId = id; mutate('Vraćeno.');
+    } },
   });
+}
+
+function repeatEntry(id) {
+  const e = S.doc.entries.find((x) => x.id === id);
+  if (!e) return;
+  const pid = isOpen() ? S.period : C.latestOpenPeriod(S.doc);
+  if (!isOpen(pid)) { toast('Nema otvorenog perioda. Otvori novi pa ponovi unos.', { err: true }); return; }
+  S.period = pid; S.editId = null; S.lastDate = null;
+  S.drafts.new = { hours: e.expr || C.fmtHours(e.hours), desc: e.desc, note: e.note || '', dateTouched: false };
+  render();
+  $('#entryForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  toast('Prepisano u formu sa današnjim datumom. Proveri i dodaj.');
 }
 
 function closePeriod() {
@@ -831,7 +948,7 @@ async function onSaveToken(ev) {
   const token = ev.target.token.value.trim();
   if (!token) return;
   const btn = ev.target.querySelector('button');
-  btn.disabled = true; btn.textContent = 'Provjeravam…';
+  btn.disabled = true; btn.textContent = 'Proveravam…';
   try {
     await C.ghCheckToken(token);
     S.token = token;
@@ -855,7 +972,7 @@ async function onChangePassword(ev) {
   if (n1.length < 6) { toast('Nova šifra mora imati bar 6 znakova.', { err: true }); return; }
   if (n1 !== n2) { toast('Nove šifre se ne poklapaju.', { err: true }); return; }
   const btn = f.querySelector('button[type=submit]');
-  btn.disabled = true; btn.textContent = 'Mijenjam…';
+  btn.disabled = true; btn.textContent = 'Menjam…';
   try {
     const testKey = await C.deriveKey(oldPw, S.salt, S.iter);
     try { await C.decryptDoc(readLocalBlob(S.uid), testKey); } catch { throw new Error('Trenutna šifra nije tačna.'); }
@@ -866,7 +983,7 @@ async function onChangePassword(ev) {
     const key = await C.deriveKey(n1, salt, C.KDF_ITER, true);
     merged.saved = Date.now();
     const blob = await C.encryptDoc(merged, key, salt, C.KDF_ITER);
-    await C.ghPut(dataPath(S.uid), JSON.stringify(blob) + '\n', remote?.sha, `Prekovremeni: promjena šifre (${S.doc.profile.name})`, S.token);
+    await C.ghPut(dataPath(S.uid), JSON.stringify(blob) + '\n', remote?.sha, `Prekovremeni: promena šifre (${S.doc.profile.name})`, S.token);
     Object.assign(S, { key, salt, iter: C.KDF_ITER, doc: merged });
     S.meta.dirty = false; S.meta.lastSync = Date.now();
     await saveToken(S.token);
@@ -874,11 +991,11 @@ async function onChangePassword(ev) {
     const sess = { uid: S.uid, k: await C.exportKey(key), salt, iter: C.KDF_ITER, exp: Date.now() + SESSION_DAYS * 864e5 };
     (LS.get('pk_sess') ? LS : SS).set('pk_sess', JSON.stringify(sess));
     f.reset();
-    toast('Šifra je promijenjena. Na drugim uređajima se prijavi novom šifrom.');
+    toast('Šifra je promenjena. Na drugim uređajima se prijavi novom šifrom.');
   } catch (e) {
-    toast(e.message || 'Promjena šifre nije uspjela.', { err: true });
+    toast(e.message || 'Promena šifre nije uspela.', { err: true });
   } finally {
-    btn.disabled = false; btn.textContent = 'Promijeni šifru';
+    btn.disabled = false; btn.textContent = 'Promeni šifru';
   }
 }
 
@@ -906,12 +1023,14 @@ function onClick(ev) {
   if (t.dataset.view) { S.view = t.dataset.view; S.editId = null; render(); scrollTo({ top: 0 }); return; }
   if (t.dataset.year) { S.year = Number(t.dataset.year); render(); return; }
   if (t.dataset.themeSet) { setTheme(t.dataset.themeSet); render(); return; }
-  if (t.dataset.openPeriod) { S.period = t.dataset.openPeriod; S.view = 'unos'; render(); scrollTo({ top: 0 }); return; }
+  if (t.dataset.openPeriod) { S.editId = null; S.period = t.dataset.openPeriod; S.view = 'unos'; render(); scrollTo({ top: 0 }); return; }
   const id = t.dataset.id;
   switch (t.dataset.act) {
     case 'prev': goPeriod(-1); break;
     case 'next': goPeriod(1); break;
-    case 'edit': S.editId = id; render(); break;
+    case 'edit': delete S.drafts[id]; S.editId = id; render(); break;
+    case 'repeat': repeatEntry(id); break;
+    case 'tok-later': LS.set('pk_tokwarn', String(Date.now() + 7 * 864e5)); render(); break;
     case 'cancel-edit': S.editId = null; render(); break;
     case 'del': deleteEntry(id); break;
     case 'close': closePeriod(); break;
@@ -926,7 +1045,7 @@ function onClick(ev) {
     case 'xls-all': exportExcel(C.sortedPeriods(S.doc).map((p) => p.id), `${filePrefix()}_prekovremeni_sve.xlsx`, 'Pregled'); break;
     case 'sync':
       if (!S.token && !S.pwMismatch) { S.view = 'postavke'; render(); setTimeout(() => $('#syncCard')?.scrollIntoView({ behavior: 'smooth' }), 30); }
-      else syncNow({ quiet: false }).then((ok) => ok && toast(S.token ? 'Sinhronizovano.' : 'Osvježeno.'));
+      else syncNow({ quiet: false }).then((ok) => ok && toast(S.token ? 'Sinhronizovano.' : 'Osveženo.'));
       break;
     case 'sync-now': syncNow({ quiet: false }).then((ok) => { if (ok) toast('Sinhronizovano.'); render(); }); break;
     case 'token-del':
@@ -960,8 +1079,17 @@ function onKey(ev) {
 
 function registerSW() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (had) toast('Stigla je nova verzija aplikacije.', { action: { label: 'Osveži', fn: () => location.reload() }, ms: 15000 });
+    });
   }
+}
+
+// posle ponoci forma mora da ponudi novi datum, i kad je aplikacija ostala otvorena
+function checkDay() {
+  if (S.doc && S.view === 'unos' && S.renderDay && S.renderDay !== C.todayISO()) render({ keep: true });
 }
 
 // ---------- start ----------
@@ -982,13 +1110,15 @@ async function boot() {
   $('#importFile').addEventListener('change', (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) restore(f); });
   addEventListener('online', () => S.key && syncNow());
   addEventListener('offline', () => setSync(S.sync.state));
+  setInterval(checkDay, 60000);
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkDay();
     if (document.visibilityState === 'visible' && S.key && Date.now() - (S.lastPull || 0) > 60000) { S.lastPull = Date.now(); syncNow(); }
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
   S.users = await loadUsers();
-  if (!(await resume())) showLogin(S.users.length ? '' : 'Ne mogu učitati listu korisnika (provjeri internet).');
+  if (!(await resume())) showLogin(S.users.length ? '' : 'Ne mogu učitati listu korisnika (proveri internet).');
 }
 
 boot();

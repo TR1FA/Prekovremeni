@@ -1,10 +1,10 @@
-"""Crta ikonice aplikacije (sat + zlatni plus na navy podlozi). python tools/make_icons.py"""
+"""Crta ikonice aplikacije (sat + plavi plus na navy podlozi). python tools/make_icons.py"""
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parent.parent / "icons"
-NAVY, BLUE, GOLD, WHITE = (31, 56, 100), (46, 83, 149), (201, 162, 39), (255, 255, 255)
+NAVY, BLUE, GOLD, WHITE = (9, 26, 58), (20, 73, 158), (31, 143, 245), (255, 255, 255)
 S = 1024  # crtamo veliko pa smanjujemo (glatke ivice)
 
 
@@ -37,14 +37,14 @@ def draw(rounded: bool, pad: float) -> Image.Image:
     hand(300, r * 0.42, int(w * 0.75), WHITE)
     hand(60, r * 0.62, int(w * 0.55), WHITE)
     d.ellipse([cx - w * 0.6, cy - w * 0.6, cx + w * 0.6, cy + w * 0.6], fill=GOLD)
-    # zlatni plus u krugu dolje desno
+    # plavi plus u krugu dole desno
     br = r * 0.40
     bx, by = cx + r * 0.80, cy + r * 0.80
     d.ellipse([bx - br - w * 0.45, by - br - w * 0.45, bx + br + w * 0.45, by + br + w * 0.45], fill=NAVY)
     d.ellipse([bx - br, by - br, bx + br, by + br], fill=GOLD)
     pw, pl = int(br * 0.26), br * 0.55
-    d.rounded_rectangle([bx - pl, by - pw / 2, bx + pl, by + pw / 2], radius=pw // 2, fill=NAVY)
-    d.rounded_rectangle([bx - pw / 2, by - pl, bx + pw / 2, by + pl], radius=pw // 2, fill=NAVY)
+    d.rounded_rectangle([bx - pl, by - pw / 2, bx + pl, by + pw / 2], radius=pw // 2, fill=WHITE)
+    d.rounded_rectangle([bx - pw / 2, by - pl, bx + pw / 2, by + pl], radius=pw // 2, fill=WHITE)
     return im
 
 

@@ -1,10 +1,11 @@
 // Service worker: aplikacija radi i bez interneta. Povecaj CACHE pri svakoj novoj verziji.
-const CACHE = 'prekovremeni-1.0.0';
-const SHELL = ['./', 'index.html', 'styles.css', 'js/app.js', 'js/core.js', 'js/excel.js', 'manifest.webmanifest',
+const CACHE = 'prekovremeni-1.1.0';
+const SHELL = ['./', 'index.html', 'styles.css', 'js/app.js', 'js/core.js', 'js/excel.js',
+  'ui/invenda-ui.css', 'ui/invenda-ui.js', 'lib/exceljs.min.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,10 +25,5 @@ self.addEventListener('fetch', (e) => {
     }).catch(() => caches.match(url.pathname).then((hit) => hit || Response.error())));
     return;
   }
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((r) => {
-    if (r.ok && url.pathname.endsWith('/lib/exceljs.min.js')) {
-      const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy));
-    }
-    return r;
-  })));
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request)));
 });

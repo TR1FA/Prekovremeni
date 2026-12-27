@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Prekovremeni</title>
-<meta name="description" content="Evidencija prekovremenih sati — unos, mjesečni pregled i izvoz u Excel.">
+<meta name="description" content="Evidencija prekovremenih sati — unos, mesečni pregled i izvoz u Excel.">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#1F3864">
+<meta name="theme-color" content="#0b0f16">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -14,51 +14,58 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Prekovremeni">
-<script>try{var t=localStorage.getItem('pk_theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>(function(){var t='auto';try{t=localStorage.getItem('pk_theme')||'auto'}catch(e){}document.documentElement.dataset.theme=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'})()</script>
+<link rel="stylesheet" href="ui/invenda-ui.css">
 <link rel="stylesheet" href="styles.css">
+<script src="ui/invenda-ui.js" defer></script>
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
 
-<section id="login" class="login" hidden>
-  <div class="login-card">
-    <div class="login-top">
-      <img src="icons/icon-192.png" alt="">
-      <h1>Prekovremeni</h1>
-      <p>Evidencija prekovremenih sati · Invenda Systems</p>
+<div class="iu-pagebg" data-iu-pagebg></div>
+
+<section id="login" hidden>
+  <div class="lg-bg" aria-hidden="true"><svg class="lg-oct" viewBox="0 0 1000 1000" data-iu-oct></svg></div>
+  <header class="lg-top"><span data-iu-logo></span><span class="lg-app">Prekovremeni</span></header>
+  <div class="lg-main">
+    <h1 class="lg-h1"><span class="l1">Svaki sat upisan.</span><span class="l2">Svaki mesec spreman.</span></h1>
+    <p class="lg-sub">Evidencija prekovremenih sati, mesečni pregled i obrazac za predaju.</p>
+    <div class="lg-stage">
+      <div class="lg-lane left" aria-hidden="true"><div class="lg-row" data-iu-icons="0"></div><div class="lg-row r2" data-iu-icons="4"></div></div>
+      <div class="lg-card">
+        <div class="lg-card-head"><svg class="lg-mark" viewBox="230 230 540 540" data-iu-oct></svg><div><b>Prijava</b><span>Invenda Systems</span></div></div>
+        <form id="loginForm" autocomplete="on">
+          <div><label for="loginUser">Zaposleni</label>
+            <div class="lg-in"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><select id="loginUser" name="username" required></select></div></div>
+          <div><label for="loginPw">Šifra</label>
+            <div class="lg-in pw"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><input id="loginPw" type="password" name="password" autocomplete="current-password" required><button type="button" id="pwEye" class="icon-btn" aria-label="Prikaži šifru"></button></div></div>
+          <label class="check"><input type="checkbox" id="loginRemember" checked> Zapamti me na ovom uređaju (30 dana)</label>
+          <p id="loginErr" class="lg-err" role="alert"></p>
+          <button id="loginBtn" class="lg-go" type="submit">Prijava <i>→</i></button>
+        </form>
+        <div class="lg-trust">Podaci su šifrovani tvojom šifrom</div>
+      </div>
+      <div class="lg-lane right" aria-hidden="true"><div class="lg-row" data-iu-icons="2"></div><div class="lg-row r2" data-iu-icons="6"></div></div>
     </div>
-    <form id="loginForm" class="login-form" autocomplete="on">
-      <label class="f">Zaposleni
-        <select id="loginUser" class="in" name="username" required></select>
-      </label>
-      <label class="f">Šifra
-        <span class="pw-wrap">
-          <input id="loginPw" class="in" type="password" name="password" autocomplete="current-password" required>
-          <button type="button" id="pwEye" class="icon-btn" aria-label="Prikaži šifru"></button>
-        </span>
-      </label>
-      <label class="check"><input type="checkbox" id="loginRemember" checked> Zapamti me na ovom uređaju (30 dana)</label>
-      <p id="loginErr" class="login-err" role="alert"></p>
-      <button id="loginBtn" class="btn primary" type="submit">Prijava</button>
-    </form>
-    <div class="login-foot"><span id="loginVer"></span></div>
+    <div class="lg-strip" aria-hidden="true"><div class="lg-row" data-iu-icons="0"></div></div>
   </div>
+  <footer class="lg-foot" id="loginVer"></footer>
 </section>
 
 <div id="shell" hidden>
-  <header class="topbar">
+  <header class="topbar iu-topline">
     <div class="topbar-in">
-      <div class="brand">
-        <img src="icons/icon-192.png" alt="">
-        <div><b>Prekovremeni</b><small id="who"></small></div>
-      </div>
+      <div class="iu-brand"><span data-iu-logo></span><span class="iu-brand-div"></span><span class="iu-brand-text"><b>Prekovremeni</b><small id="who"></small></span></div>
+      <nav class="tabs" id="tabs" aria-label="Glavni meni"></nav>
       <button id="syncChip" class="sync-chip" type="button" data-act="sync"><span class="dot"></span><span class="lbl"></span></button>
-      <button id="themeBtn" class="icon-btn" type="button" data-act="theme" aria-label="Promijeni temu"></button>
+      <button id="themeBtn" class="icon-btn" type="button" data-act="theme" aria-label="Promeni temu"></button>
       <button id="logoutBtn" class="icon-btn" type="button" data-act="logout" aria-label="Odjava" title="Odjava"></button>
     </div>
   </header>
-  <nav class="tabs" id="tabs" aria-label="Glavni meni"></nav>
-  <main id="view"></main>
+  <main>
+    <section class="iu-hero compact"><div data-iu-hero-marks></div><div id="heroBody"></div></section>
+    <div id="view"></div>
+  </main>
 </div>
 
 <div id="print" aria-hidden="true"></div>

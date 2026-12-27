@@ -1,9 +1,9 @@
-// Izvoz u Excel — isti izgled kao "Trifa_prekovremeni_2026.xlsx" (jedan list po mjesecu, formule ostaju zive).
+// Izvoz u Excel — isti izgled kao "Trifa_prekovremeni_2026.xlsx" (jedan list po mesecu, formule ostaju zive).
 import { entriesOf, periodLabel, periodStats, dayName, getPeriod } from './core.js';
 
 const NAVY = 'FF1F3864', BLUE = 'FF2E5395', GOLD = 'FFC9A227', CREAM = 'FFFBF3DE', ZEBRA = 'FFF2F2F2',
   WHITE = 'FFFFFFFF', INK = 'FF262626', MUTED = 'FF6B6B6B', WEEKEND = 'FFFCE4D6', GRID = 'FFD0D0D0', SIGN = 'FF888888';
-const DAY_LIST = '"Ponedjeljak","Utorak","Srijeda","Četvrtak","Petak","Subota","Nedjelja"';
+const DAY_LIST = '"Ponedeljak","Utorak","Sreda","Četvrtak","Petak","Subota","Nedelja"';
 const DATE_FMT = 'dd\\.mm\\.yyyy\\.';
 const H_FMT = 'General" h"';
 
@@ -14,7 +14,7 @@ export function loadExcelJS() {
     const s = document.createElement('script');
     s.src = 'lib/exceljs.min.js';
     s.onload = resolve;
-    s.onerror = () => { loading = null; reject(new Error('Excel biblioteka se nije učitala (provjeri internet).')); };
+    s.onerror = () => { loading = null; reject(new Error('Excel biblioteka se nije učitala (proveri internet).')); };
     document.head.append(s);
   });
   return loading;
@@ -138,9 +138,9 @@ function addMonthSheet(wb, doc, pid) {
     ['Ukupno sati:', `E${tot}`, st.total, H_FMT],
     ['Broj unosa:', `COUNT(${E})`, st.count, '0'],
     ['Broj dana sa unosima:', `ROUND(SUMPRODUCT(((${B})<>"")/COUNTIF(${B},${B}&"")),0)`, st.days, '0'],
-    ['Prosječno sati po unosu:', `IFERROR(AVERAGE(${E}),0)`, st.avg, '0.0" h"'],
+    ['Prosečno sati po unosu:', `IFERROR(AVERAGE(${E}),0)`, st.avg, '0.0" h"'],
     ['Najduži pojedinačni unos:', `MAX(${E})`, st.max, H_FMT],
-    ['Sati odrađeni vikendom:', `SUMIFS(${E},${C},"Subota")+SUMIFS(${E},${C},"Nedjelja")`, st.weekend, H_FMT],
+    ['Sati odrađeni vikendom:', `SUMIFS(${E},${C},"Subota")+SUMIFS(${E},${C},"Nedelja")`, st.weekend, H_FMT],
   ];
   summary.forEach(([label, formula, result, nf], i) => {
     const r = pr + 1 + i;
@@ -171,7 +171,7 @@ function addMonthSheet(wb, doc, pid) {
 
   ws.addConditionalFormatting({
     ref: `A${first}:F${last}`,
-    rules: [{ type: 'expression', priority: 1, formulae: [`OR($C${first}="Subota",$C${first}="Nedjelja")`],
+    rules: [{ type: 'expression', priority: 1, formulae: [`OR($C${first}="Subota",$C${first}="Nedelja")`],
       style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: WEEKEND } } } }],
   });
   ws.addConditionalFormatting({

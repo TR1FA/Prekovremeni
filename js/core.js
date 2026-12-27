@@ -4,11 +4,11 @@ export const REPO = 'TR1FA/Prekovremeni';
 export const BRANCH = 'main';
 export const KDF_ITER = 600000;
 
-export const MONTHS = ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Juni', 'Juli', 'Avgust',
+export const MONTHS = ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Jun', 'Jul', 'Avgust',
   'Septembar', 'Oktobar', 'Novembar', 'Decembar'];
 // indeks = Date.getDay()
-export const DAYS = ['Nedjelja', 'Ponedjeljak', 'Utorak', 'Srijeda', 'Četvrtak', 'Petak', 'Subota'];
-export const DAYS_SHORT = ['Ned', 'Pon', 'Uto', 'Sri', 'Čet', 'Pet', 'Sub'];
+export const DAYS = ['Nedelja', 'Ponedeljak', 'Utorak', 'Sreda', 'Četvrtak', 'Petak', 'Subota'];
+export const DAYS_SHORT = ['Ned', 'Pon', 'Uto', 'Sre', 'Čet', 'Pet', 'Sub'];
 
 // ---------- datumi ----------
 export const pad = (n) => String(n).padStart(2, '0');
@@ -21,7 +21,7 @@ export function isWeekend(iso) { const i = dayIndex(iso); return i === 0 || i ==
 export function fmtDate(iso) { const [y, m, d] = iso.split('-'); return `${d}.${m}.${y}.`; }
 export function fmtDateShort(iso) { const [, m, d] = iso.split('-'); return `${d}.${m}.`; }
 
-// ---------- periodi (obracunski mjesec, npr. "2026-11") ----------
+// ---------- periodi (obracunski mesec, npr. "2026-11") ----------
 export function periodLabel(id) { const [y, m] = id.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; }
 export function periodShort(id) { const [y, m] = id.split('-').map(Number); return `${MONTHS[m - 1].slice(0, 3)} ${String(y).slice(2)}`; }
 export function nextPeriodId(id) { let [y, m] = id.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${pad(m)}`; }
@@ -78,6 +78,26 @@ export function ensurePeriod(doc, pid, now = Date.now()) {
   return p;
 }
 
+// Evidencija se predaje oko 20-22. u mesecu, pa period hvata i drugu polovinu prethodnog meseca.
+export function periodRange(pid) {
+  const [y, m] = pid.split('-').map(Number);
+  return { from: toISO(new Date(y, m - 2, 15)), to: toISO(new Date(y, m, 0)) };
+}
+// najstariji otvoren period sa unosima koji je trebalo predati (posle 22. u svom mesecu)
+export function duePeriod(doc, today = todayISO()) {
+  return sortedPeriods(doc).find((p) => p.status === 'open' && today >= `${p.id}-23` && entriesOf(doc, p.id).length) || null;
+}
+// upozorenja za unos (ne sprecavaju cuvanje)
+export function checkEntry(doc, { id = null, date, period }, today = todayISO()) {
+  const same = live(doc).filter((e) => e.id !== id && e.date === date);
+  const r = periodRange(period);
+  return { same, future: date > today, outside: date < r.from || date > r.to };
+}
+export function findDuplicate(doc, { id = null, date, desc, hours }) {
+  const k = desc.trim().toLocaleLowerCase('sr');
+  return live(doc).find((e) => e.id !== id && e.date === date && e.hours === hours && e.desc.trim().toLocaleLowerCase('sr') === k) || null;
+}
+
 // ---------- statistika ----------
 export function periodStats(list) {
   const hours = list.map((e) => e.hours || 0);
@@ -95,7 +115,7 @@ const round2 = (x) => Math.round(x * 100) / 100;
 
 const STOP = new Set(['za', 'na', 'sa', 'iz', 'od', 'do', 'po', 'pri', 'kod', 'kući', 'kuci', 'i', 'u', 'a',
   'ili', 'te', 'the', 'and', 'of', 'nazad', 'sve', 'oko', 'pa', 'ali', 'se', 'rad', 'rada']);
-// kljucne rijeci iz opisa -> zbir sati (svaka rijec se broji jednom po unosu)
+// kljucne reci iz opisa -> zbir sati (svaka rec se broji jednom po unosu)
 export function keywordHours(list, top = 8) {
   const acc = new Map();
   for (const e of list) {
@@ -131,7 +151,7 @@ export function weekdayHours(list) {
   return out.map(round2);
 }
 
-// prijedlozi opisa: najcesci u zadnjih 90 dana, pa ostali
+// predlozi opisa: najcesci u zadnjih 90 dana, pa ostali
 export function descSuggestions(doc, limit = 6) {
   const cutoff = toISO(new Date(Date.now() - 90 * 864e5));
   const acc = new Map();
@@ -235,7 +255,7 @@ export async function ghPut(path, text, sha, message, token) {
 export async function ghCheckToken(token) {
   const r = await fetch(`https://api.github.com/repos/${REPO}`, { headers: ghHeaders(token), cache: 'no-store' });
   if (!r.ok) throw new GhError(r.status, await ghMsg(r));
-  return r.json(); // pravo upisa se provjerava stvarnim upisom (sync s force)
+  return r.json(); // pravo upisa se proverava stvarnim upisom (sync s force)
 }
 async function ghMsg(r) {
   try { const j = await r.json(); return j.message || r.statusText; } catch { return r.statusText; }
