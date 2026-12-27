@@ -1,5 +1,5 @@
 // Service worker: aplikacija radi i bez interneta. Povecaj CACHE pri svakoj novoj verziji.
-const CACHE = 'prekovremeni-1.1.0';
+const CACHE = 'prekovremeni-1.1.1';
 const SHELL = ['./', 'index.html', 'styles.css', 'js/app.js', 'js/core.js', 'js/excel.js',
   'ui/invenda-ui.css', 'ui/invenda-ui.js', 'lib/exceljs.min.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png'];

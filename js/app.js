@@ -2,7 +2,7 @@
 import * as C from './core.js';
 import { buildWorkbook } from './excel.js';
 
-const VERSION = '1.1';
+const VERSION = '1.1.1';
 const ON_PAGES = location.hostname.endsWith('github.io');
 const SESSION_DAYS = 30;
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Prekovremeni&description=Upis+prekovremenih+sati&target_name=TR1FA&expires_in=none&contents=write';
